@@ -245,6 +245,9 @@ async function googleError(res: Response, api: 'Drive' | 'Calendar'): Promise<Er
   if (reason === 'accessNotConfigured' || /has not been used|is disabled/i.test(message)) {
     return new Error(`La API de Google ${api} no está activada en tu proyecto de Google Cloud. Actívala en console.cloud.google.com › APIs y servicios › Biblioteca (busca "Google ${api} API") y espera un par de minutos.`)
   }
+  if (reason === 'storageQuotaExceeded' || /storage quota/i.test(message)) {
+    return new Error('Tu Google Drive está lleno, así que no se puede guardar nada (ni siquiera los datos de la app). Libera espacio en one.google.com/storage (Drive, Gmail y Fotos comparten los 15 GB) y vuelve a sincronizar.')
+  }
   if (res.status === 403 && /insufficient|scope/i.test(`${reason} ${message}`)) {
     forgetToken()
     return new Error(`Falta el permiso de ${api}. Pulsa «Volver a dar permiso» en Ajustes y marca todas las casillas.`)
