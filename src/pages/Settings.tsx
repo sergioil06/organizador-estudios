@@ -8,7 +8,7 @@ import { useSubjects } from '../hooks'
 import { aiLog, aiTest, DEFAULT_MODEL } from '../lib/ai'
 import { downloadBlob, exportAll, importAll } from '../lib/backup'
 import { formatShort, today, WEEKDAYS } from '../lib/dates'
-import { connectGoogle, disconnectGoogle, googleConfigured } from '../lib/google'
+import { connectGoogle, disconnectGoogle, getToken, googleConfigured } from '../lib/google'
 import { applyCalendarImport, previewCalendarImport } from '../lib/importCalendar'
 import { onSyncState, syncNow, type SyncState } from '../lib/sync'
 import { humanSize } from '../lib/extract'
@@ -49,9 +49,9 @@ export default function Settings() {
     navigator.storage?.estimate?.().then((e) => e.usage != null && setUsage(`${humanSize(e.usage)} usados en este dispositivo`))
   }, [])
 
-  const connect = async () => {
+  const connect = async (consent = false) => {
     try {
-      const e = await connectGoogle()
+      const e = await connectGoogle(consent)
       toast(`Conectado como ${e}`)
       void syncNow()
     } catch (err) {
@@ -82,17 +82,19 @@ export default function Settings() {
                 ? 'Sincronizando…'
                 : sync.status === 'offline'
                   ? 'Sin conexión: se sincronizará al volver internet.'
-                  : sync.status === 'error'
+                  : sync.status === 'auth'
+                    ? 'El permiso de Google caduca cada hora: pulsa «Sincronizar ahora» para renovarlo.'
+                    : sync.status === 'error'
                     ? `Error al sincronizar: ${sync.message}`
                     : sync.at
                       ? `Última sincronización: ${new Date(sync.at).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}`
                       : ''}
             </span>
             <div className="row wrap">
-              <button className="btn sm" onClick={() => syncNow()}>
+              <button className="btn sm" onClick={() => void syncNow(true)}>
                 Sincronizar ahora
               </button>
-              <button className="btn sm ghost" onClick={connect}>
+              <button className="btn sm ghost" onClick={() => connect(true)}>
                 Volver a dar permiso
               </button>
               <button className="btn sm ghost danger" onClick={() => disconnectGoogle()}>
@@ -107,7 +109,7 @@ export default function Settings() {
         ) : (
           <>
             <span className="small muted">Conecta tu cuenta para tener tus datos en el móvil y el ordenador, guardar tus archivos en tu Google Drive y ver tus exámenes en Google Calendar.</span>
-            <button className="btn primary" style={{ alignSelf: 'flex-start' }} onClick={connect}>
+            <button className="btn primary" style={{ alignSelf: 'flex-start' }} onClick={() => connect()}>
               Conectar con Google
             </button>
           </>
@@ -206,6 +208,7 @@ export default function Settings() {
           onClick={async () => {
             setImp({ ...imp, busy: true })
             try {
+              await getToken(true) // renueva el permiso de Google si caducó (en este mismo toque)
               setImp({ ...imp, busy: false, slots: await previewCalendarImport(imp.from, imp.until, subjects) })
             } catch (err) {
               setImp({ ...imp, busy: false })

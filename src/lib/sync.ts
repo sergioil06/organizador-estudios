@@ -8,10 +8,14 @@
 import { db, EVENT_KIND_LABEL, SYNC_TABLES, type CalEvent, type StoredFile, type Task } from '../db'
 import { addDays } from './dates'
 import {
+  deleteAppData,
   deleteCalendarEvent,
   downloadFromDrive,
+  getToken,
   googleConfigured,
+  hasValidToken,
   isConnected,
+  NeedsAuthError,
   moveInDrive,
   readAppData,
   trashInDrive,
@@ -93,7 +97,7 @@ export function installSyncHooks() {
   })
 }
 
-export type SyncState = { status: 'idle' | 'syncing' | 'error' | 'offline' | 'off'; at?: number; message?: string }
+export type SyncState = { status: 'idle' | 'syncing' | 'error' | 'offline' | 'off' | 'auth'; at?: number; message?: string }
 let state: SyncState = { status: 'off' }
 const listeners = new Set<(s: SyncState) => void>()
 export function onSyncState(fn: (s: SyncState) => void) {
@@ -107,7 +111,17 @@ function setState(s: SyncState) {
 }
 
 let running: Promise<void> | null = null
-export function syncNow(): Promise<void> {
+/**
+ * Sincroniza ya. Con `interactive` (desde un botón) renueva antes el permiso de Google si caducó:
+ * la ventana de Google se abre en el mismo toque, que es lo único que el navegador permite.
+ */
+export function syncNow(interactive = false): Promise<void> {
+  if (interactive && googleConfigured() && !hasValidToken()) {
+    return getToken(true).then(
+      () => syncNow(),
+      (err) => setState({ status: 'auth', at: state.at, message: err instanceof Error ? err.message : String(err) }),
+    )
+  }
   if (running) return running
   running = doSync().finally(() => (running = null))
   return running
@@ -116,6 +130,7 @@ export function syncNow(): Promise<void> {
 async function doSync() {
   if (!googleConfigured() || !(await isConnected())) return setState({ status: 'off' })
   if (!navigator.onLine) return setState({ status: 'offline', at: state.at })
+  if (!hasValidToken()) return setState({ status: 'auth', at: state.at, message: new NeedsAuthError().message })
   setState({ status: 'syncing', at: state.at })
   try {
     await syncData()
@@ -126,6 +141,7 @@ async function doSync() {
     setState({ status: 'idle', at })
   } catch (err) {
     console.warn('Error de sincronización', err)
+    if (err instanceof NeedsAuthError) return setState({ status: 'auth', at: state.at, message: err.message })
     setState({ status: 'error', at: state.at, message: err instanceof Error ? err.message : String(err) })
   }
 }
@@ -149,9 +165,25 @@ async function localSnapshot(): Promise<Snapshot> {
   return { v: 1, at: Date.now(), tables, tombstones, settings }
 }
 
+/** Junta dos copias del archivo de sincronización (gana el cambio más reciente). */
+function mergeSnapshots(a: Snapshot, b: Snapshot): Snapshot {
+  const out: Snapshot = { v: 1, at: Math.max(a.at ?? 0, b.at ?? 0), tables: {}, tombstones: { ...(a.tombstones ?? {}) }, settings: { ...(a.settings ?? {}) } }
+  for (const [k, t] of Object.entries(b.tombstones ?? {})) if (!out.tombstones[k] || out.tombstones[k].at < t.at) out.tombstones[k] = t
+  for (const [k, s] of Object.entries(b.settings ?? {})) if (!out.settings[k] || out.settings[k]._u < s._u) out.settings[k] = s
+  for (const name of new Set([...Object.keys(a.tables ?? {}), ...Object.keys(b.tables ?? {})])) {
+    const A = a.tables?.[name] ?? {}
+    const B = b.tables?.[name] ?? {}
+    const t: Record<string, Rec> = { ...A }
+    for (const [id, r] of Object.entries(B)) if (!t[id] || (r._u ?? 0) > (t[id]._u ?? 0)) t[id] = r
+    out.tables[name] = t
+  }
+  return out
+}
+
 async function syncData() {
-  const remoteFile = await readAppData(FILE_NAME)
-  const remote = (remoteFile?.data as Snapshot | undefined) ?? null
+  const copies = await readAppData(FILE_NAME)
+  const remoteFile = copies[0]
+  const remote = copies.length ? copies.map((c) => c.data as Snapshot).reduce(mergeSnapshots) : null
   const local = await localSnapshot()
   if (!remote) {
     await writeAppData(FILE_NAME, local)
@@ -209,7 +241,9 @@ async function syncData() {
   const cutoff = Date.now() - 90 * 86_400_000
   for (const [k, t] of Object.entries(merged.tombstones)) if (t.at < cutoff) delete merged.tombstones[k]
 
-  await writeAppData(FILE_NAME, merged, remoteFile!.id)
+  await writeAppData(FILE_NAME, merged, remoteFile.id)
+  // borra las copias sobrantes (ya están juntadas en la primera)
+  for (const extra of copies.slice(1)) await deleteAppData(extra.id).catch(() => {})
 }
 
 async function drivePath(f: StoredFile): Promise<string[]> {

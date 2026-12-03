@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { db, type Subject } from '../db'
 import { useSubjects, useToday } from '../hooks'
-import { onSyncState, type SyncState } from '../lib/sync'
+import { onSyncState, syncNow, type SyncState } from '../lib/sync'
 import { createNote } from '../pages/SubjectDetail'
 import { EventSheet } from './events'
 import { Icon } from './Icon'
@@ -37,6 +37,17 @@ const SYNC_LABEL: Record<SyncState['status'], [string, string]> = {
   error: ['Error al sincronizar', 'var(--danger)'],
   offline: ['Sin conexión', 'var(--faint)'],
   off: ['Solo en este dispositivo', 'var(--faint)'],
+  auth: ['Reconectar Google', 'var(--warn)'],
+}
+
+/** Aviso para renovar el permiso de Google con un toque (caduca cada hora). */
+function ReconnectButton({ compact }: { compact?: boolean }) {
+  return (
+    <button className={compact ? 'btn sm' : 'sync-pill'} style={compact ? undefined : { background: 'none', border: 0, cursor: 'pointer', width: '100%' }} onClick={() => void syncNow(true)} title="El permiso de Google caducó: toca para renovarlo y sincronizar">
+      {!compact && <span className="dot" style={{ background: 'var(--warn)' }} />}
+      {compact ? 'Reconectar' : 'Reconectar Google'}
+    </button>
+  )
 }
 
 export function SideNav() {
@@ -88,21 +99,29 @@ export function SideNav() {
         <Icon name="settings" size={18} />
         Ajustes
       </NavLink>
-      <span className="sync-pill side-only" title={sync.message}>
-        <span className="dot" style={{ background: color }} />
-        {label}
-      </span>
+      {sync.status === 'auth' ? (
+        <span className="side-only">
+          <ReconnectButton />
+        </span>
+      ) : (
+        <span className="sync-pill side-only" title={sync.message}>
+          <span className="dot" style={{ background: color }} />
+          {label}
+        </span>
+      )}
     </nav>
   )
 }
 
 /** Barra superior del móvil: marca, buscar y ajustes. */
 export function TopBar() {
+  const sync = useSync()
   return (
     <div className="topbar">
       <span className="brand-mark grow">
         <span className="brand-logo" aria-hidden="true">Oe</span>
       </span>
+      {sync.status === 'auth' && <ReconnectButton compact />}
       <button className="btn icon ghost" onClick={openPalette} aria-label="Buscar">
         <Icon name="search" size={20} />
       </button>
