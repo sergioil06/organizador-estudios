@@ -30,6 +30,9 @@ const PATHS: Record<string, string> = {
   chat: 'M4 5h16v11H9l-5 4z',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   arrow: 'M5 12h14M13 6l6 6-6 6',
+  folder: 'M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z',
+  chart: 'M4 20V11M10 20V5M16 20v-6M3 20h18',
+  cards: 'M3 8h13v12H3zM7 4h14v12',
 }
 
 export function Icon({ name, size = 22 }: { name: keyof typeof PATHS | string; size?: number }) {

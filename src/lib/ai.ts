@@ -577,7 +577,20 @@ Decide:
 
 export interface PlanDay {
   date: string
-  items: { topic: string; activity: string; minutes: number }[]
+  /** Conceptos que hay que entender ese día. */
+  concepts?: string[]
+  /** "Al final del día tienes que ser capaz de…" */
+  goals?: string[]
+  items: { topic: string; activity: string; minutes: number; steps?: string[]; exercises?: string[] }[]
+}
+
+/** Ejercicio de la app que la IA puede mandar hacer, con una referencia corta (E1, E2…) para no inventarse ids. */
+export interface PlanExercise {
+  ref: string
+  topic?: string
+  folder: string
+  title: string
+  status: string
 }
 
 export async function aiStudyPlan(args: {
@@ -587,35 +600,129 @@ export async function aiStudyPlan(args: {
   startDate: string
   availability: { date: string; freeMinutes: number }[]
   notes?: string
+  exercises: PlanExercise[]
+  /** Extracto de los apuntes, para que los conceptos y objetivos sean los de verdad. */
+  material?: string
 }): Promise<PlanDay[]> {
-  const prompt = `Planifica el estudio para el examen de ${args.subject.name} del ${args.examDate}.
+  const exList = args.exercises.length
+    ? args.exercises.map((e) => `${e.ref} · ${e.topic ?? 'Sin tema'} › ${e.folder} › ${e.title}${e.status !== 'pendiente' ? ` (${e.status === 'hecho' ? 'ya hecho' : 'marcado para repasar'})` : ''}`).join('\n')
+    : '(no hay ejercicios guardados en la app)'
+  const prompt = `Prepara a Sergio para el examen de ${args.subject.name} del ${args.examDate} con un plan MUY CONCRETO día a día.
 Temas que entran: ${args.topics.join('; ')}.
 Días disponibles y minutos libres de cada día (ya descontadas las clases):
 ${args.availability.map((a) => `${a.date}: ${a.freeMinutes} min`).join('\n')}
-${args.notes ? `Preferencias de Sergio: ${args.notes}` : ''}
-Reglas: reparte los temas entre los días (más tiempo a los temas largos o difíciles); en cada tema PRIMERO teoría (definiciones y teoremas) y DESPUÉS ejercicios; reserva los 2 últimos días para repaso general y un examen antiguo/test; deja algún hueco libre; no superes los minutos libres de cada día; bloques de 25-50 min. Actividades cortas y concretas (ej. "Teoría: definiciones y teorema de Rouché", "6 ejercicios de la hoja 3", "Flashcards tema 2", "Examen enero 2025 cronometrado").`
+${args.notes ? `Preferencias / situación de Sergio: ${args.notes}` : ''}
+
+EJERCICIOS QUE TIENE EN LA APP (referencia · tema › tipo › título):
+${exList}
+
+Reglas del reparto:
+- Reparte los temas entre los días (más tiempo a los temas largos o difíciles); en cada tema PRIMERO teoría y DESPUÉS ejercicios. A Sergio le cuesta darle importancia a la teoría: no la recortes.
+- Reserva los 2 últimos días para repaso general y un examen antiguo/simulacro cronometrado; deja algún hueco libre; no superes los minutos libres de cada día; bloques de 25-50 min.
+Cada día debe decir exactamente QUÉ hacer, nada genérico:
+- concepts: 2-5 conceptos concretos que tiene que ENTENDER ese día (ej. "Qué significa que un sistema sea compatible indeterminado y cómo se ve en el rango", "Por qué la integral impropia de 1/x^p converge solo si p>1"). Sácalos de los apuntes si están.
+- goals: 2-4 objetivos comprobables que empiecen por un verbo, completando "Al final del día tienes que ser capaz de…" (ej. "Enunciar el teorema de Rouché-Frobenius con sus hipótesis", "Discutir un sistema 3x3 con un parámetro sin mirar apuntes", "Calcular el área entre dos curvas planteando bien los límites").
+- items: los bloques del día. activity corta (ej. "Teoría: teorema de Rouché-Frobenius", "Ejercicios: sistemas con parámetro"). steps: 2-4 pasos concretos (qué leer, qué demostrar o escribir de memoria, qué apartados hacer, qué comprobar). exercises: en los bloques de ejercicios, las referencias (E1, E7…) de los ejercicios de la lista de arriba que tiene que hacer, priorizando los pendientes y los de "repasar", sin repetir uno en dos días salvo en el repaso final; no inventes referencias. Si no hay ejercicios de ese tema en la lista, di en steps qué tipo de ejercicio buscar (ej. "3 ejercicios de la hoja del tema 4 de discutir sistemas").
+- Usa LaTeX entre $...$ si pones fórmulas. Sé breve en cada frase.
+${args.material ? `\nEXTRACTO DE LOS APUNTES DE SERGIO (para sacar los conceptos y objetivos reales):\n${args.material}` : ''}`
+  const str = { type: 'STRING' }
+  const list = { type: 'ARRAY', items: str }
   const schema = {
     type: 'OBJECT',
     properties: {
       days: {
-    type: 'ARRAY',
-    items: {
-      type: 'OBJECT',
-      properties: {
-        date: { type: 'STRING' },
+        type: 'ARRAY',
         items: {
-          type: 'ARRAY',
-          items: { type: 'OBJECT', properties: { topic: { type: 'STRING' }, activity: { type: 'STRING' }, minutes: { type: 'INTEGER' } }, required: ['topic', 'activity', 'minutes'] },
+          type: 'OBJECT',
+          properties: {
+            date: str,
+            concepts: list,
+            goals: list,
+            items: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: { topic: str, activity: str, minutes: { type: 'INTEGER' }, steps: list, exercises: list },
+                required: ['topic', 'activity', 'minutes'],
+              },
+            },
+          },
+          required: ['date', 'goals', 'items'],
         },
-      },
-      required: ['date', 'items'],
-    },
       },
     },
     required: ['days'],
   }
   const r = await askJSON<unknown>([{ text: prompt }], schema, SYSTEM, 0.3)
   return asList<PlanDay>(r, 'days').filter((d) => d?.date && Array.isArray(d.items))
+}
+
+export interface GenCheckQuestion {
+  kind: 'teoria' | 'test' | 'ejercicio'
+  question: string
+  options?: string[]
+  correct?: number
+  answer: string
+  goal?: string
+}
+
+/**
+ * Prueba de autoevaluación de un día del plan: comprueba si Sergio ha conseguido los objetivos de ese día.
+ * Mezcla preguntas de teoría (respuesta abierta), de test y ejercicios nuevos parecidos a los del día.
+ */
+export async function aiDayCheck(args: {
+  subject: Subject
+  goals: string[]
+  concepts: string[]
+  blocks: string[]
+  /** Ejercicios que hizo ese día (enunciado y, si hay, resolución), para poner otros parecidos. */
+  exercises: { title: string; statement: string; solution?: string }[]
+  material: string
+  files?: Part[]
+  examStyle?: string
+  onWait?: (msg: string) => void
+}): Promise<GenCheckQuestion[]> {
+  const prompt = `Haz la PRUEBA DE FINAL DEL DÍA de ${args.subject.name} para que Sergio compruebe si ha conseguido lo de hoy. Redáctala con tus propias palabras.
+Objetivos de hoy ("tienes que ser capaz de…"):
+${args.goals.map((g) => `- ${g}`).join('\n') || '- (sin objetivos explícitos: usa los bloques)'}
+Conceptos que tenía que entender:
+${args.concepts.map((c) => `- ${c}`).join('\n') || '- (ninguno explícito)'}
+Lo que ha trabajado hoy:
+${args.blocks.map((b) => `- ${b}`).join('\n')}
+${args.exercises.length ? `\nEjercicios que ha hecho hoy (pon otros PARECIDOS, no los mismos):\n${args.exercises.map((e) => `### ${e.title}\n${e.statement.slice(0, 1500)}${e.solution ? `\nResolución: ${e.solution.slice(0, 1500)}` : ''}`).join('\n\n')}` : ''}
+
+Formato: 6-9 preguntas que cubran TODOS los objetivos, en este orden:
+- 2-3 "teoria": pedir enunciar una definición o teorema con sus hipótesis, explicar un concepto o justificar por qué algo se cumple. answer = la respuesta modelo completa y breve.
+- 2-3 "test": una pregunta con 4 opciones (options) y "correct" = índice 0-3 de la buena; trampas típicas en las incorrectas. answer = por qué es la correcta.
+- 2-3 "ejercicio": ejercicios NUEVOS del estilo de los de hoy y del examen, resolubles en 5-15 min. answer = la resolución paso a paso.
+En cada pregunta, goal = el objetivo de la lista que comprueba (copiado igual). Fórmulas en LaTeX entre $...$ (o $$...$$).${args.examStyle ? `\n\nEstilo de sus exámenes antiguos:\n${args.examStyle.slice(0, 15_000)}` : ''}
+
+APUNTES DE ESTOS TEMAS:
+${args.material || '(no hay apuntes con texto: usa tu conocimiento de la asignatura de 1º de carrera)'}`
+  const str = { type: 'STRING' }
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      questions: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: { kind: { type: 'STRING', enum: ['teoria', 'test', 'ejercicio'] }, question: str, options: { type: 'ARRAY', items: str }, correct: { type: 'INTEGER' }, answer: str, goal: str },
+          required: ['kind', 'question', 'answer'],
+        },
+      },
+    },
+    required: ['questions'],
+  }
+  const r = await askJSON<unknown>([...(args.files ?? []), { text: prompt }], schema, SYSTEM, 0.5, args.onWait)
+  const qs = asList<GenCheckQuestion>(r, 'questions')
+    .filter((q) => q?.question?.trim() && q.answer?.trim())
+    .map((q) => {
+      const isTest = q.kind === 'test' && Array.isArray(q.options) && q.options.length >= 2 && typeof q.correct === 'number' && q.correct >= 0 && q.correct < q.options.length
+      return { ...q, kind: isTest ? 'test' : q.kind === 'test' ? 'teoria' : q.kind, options: isTest ? q.options : undefined, correct: isTest ? q.correct : undefined } as GenCheckQuestion
+    })
+  if (qs.length === 0) throw new AiError('La IA no sacó preguntas para la prueba. Prueba otra vez.')
+  return qs
 }
 
 export interface FoundExercise {
