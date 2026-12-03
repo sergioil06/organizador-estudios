@@ -525,3 +525,12 @@ mark { background: #c8f26a33; color: var(--text); border-radius: 3px; padding: 0
 .ex-status.repasar { background: var(--warn); border-color: var(--warn); }
 .ex-solution { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); padding: 12px 14px; }
 .ex-card .md { overflow-x: auto; }
+
+/* Plan de exámenes: objetivos, conceptos y pasos concretos de cada día */
+.plan-goals { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--r-md); background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.plan-goals.concepts { background: var(--surface-2); border-color: var(--border); }
+.plan-goals ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+.plan-goals li.md p, .plan-steps li.md p { margin: 0; }
+.plan-steps { display: flex; flex-direction: column; gap: 8px; padding: 0 4px 10px 34px; }
+.plan-steps ol { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text-2); display: flex; flex-direction: column; gap: 2px; }
+.chip.ex-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

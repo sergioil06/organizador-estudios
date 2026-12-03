@@ -181,6 +181,42 @@ export interface PlanItem {
   activity: string
   minutes: number
   done: boolean
+  /** Pasos concretos del bloque (qué leer, qué demostrar, qué apartados hacer…). */
+  steps?: string[]
+  /** Ejercicios de la app que hay que hacer en este bloque. */
+  exerciseIds?: string[]
+}
+
+/** Una pregunta de la prueba de autoevaluación de un día. */
+export interface DayCheckQuestion {
+  kind: 'teoria' | 'test' | 'ejercicio'
+  question: string
+  /** Solo en las de tipo test: 4 opciones y el índice de la correcta. */
+  options?: string[]
+  correct?: number
+  /** Respuesta modelo / resolución. */
+  answer: string
+  /** Objetivo del día que comprueba. */
+  goal?: string
+  /** Lo que respondió/marcó Sergio. */
+  chosen?: number
+  result?: 'bien' | 'mal'
+}
+
+export interface DayCheck {
+  questions: DayCheckQuestion[]
+  createdAt: number
+}
+
+export interface PlanDayData {
+  date: string
+  items: PlanItem[]
+  /** Conceptos que tiene que entender ese día. */
+  concepts?: string[]
+  /** "Al final del día tienes que ser capaz de…" */
+  goals?: string[]
+  /** Prueba de autoevaluación del día. */
+  check?: DayCheck
 }
 
 export interface StudyPlan {
@@ -190,7 +226,7 @@ export interface StudyPlan {
   examDate: string
   topics: string[]
   notes?: string
-  days: { date: string; items: PlanItem[] }[]
+  days: PlanDayData[]
   createdAt: number
   updatedAt: number
 }
