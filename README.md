@@ -76,6 +76,13 @@ Los avisos de exámenes, entregas y tareas con fecha se crean en Google Calendar
 - **Copias de seguridad:** con Google conectado, todo está en tu Drive. Además, en **Ajustes → Descargar copia** puedes guardar un archivo con todo (hazlo al final de cada cuatrimestre, por ejemplo).
 - **Nuevo cuatrimestre:** en *Asignaturas* cambia el estado de las asignaturas (en curso / próximamente / aprobada) e importa el nuevo horario desde **Ajustes → Horario**.
 - **Si la IA da error de cuota:** el plan gratuito tiene un límite por minuto y por día; espera un poco. Si un modelo deja de existir, cambia el nombre en *Ajustes → Modelo* (por ejemplo `gemini-flash-latest`).
+- **Si Google no sincroniza:** mira el mensaje en *Ajustes → Tu cuenta de Google*.
+  - *«Ajustes dice que Google no está configurado»* → falta `VITE_GOOGLE_CLIENT_ID` en Vercel (paso 2.6) o no hiciste *Redeploy* después.
+  - *Error 400 `origin_mismatch` / `redirect_uri_mismatch` en la ventana de Google* → la dirección con la que abres la app no está en *Orígenes de JavaScript autorizados*. Ponla exacta, con `https://` y sin barra final.
+  - *Error 403 `access_denied` / «no ha completado el proceso de verificación»* → añade tu Gmail en *Usuarios de prueba* (paso 2.4).
+  - *«La API de Google Drive/Calendar no está activada»* → actívala en la Biblioteca de APIs (paso 2.2).
+  - *«Falta permiso»* → pulsa *Volver a dar permiso* y marca todas las casillas.
+  - *«Reconectar Google»* → normal: el permiso de Google caduca cada hora; un toque lo renueva.
 - **Si cambias la dirección de Vercel** (dominio propio, por ejemplo), añádela también en *Orígenes de JavaScript autorizados* del cliente de Google.
 
 ## Para desarrollar

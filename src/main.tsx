@@ -4,9 +4,11 @@ import { registerSW } from 'virtual:pwa-register'
 import './index.css'
 import App from './App.tsx'
 import { installSyncHooks, scheduleSync } from './lib/sync'
+import { preloadGoogle } from './lib/google'
 import { listenForInstall } from './lib/install'
 
 installSyncHooks()
+preloadGoogle()
 listenForInstall()
 
 // Sincroniza al abrir, al volver a la app, al recuperar internet y cada pocos minutos.
