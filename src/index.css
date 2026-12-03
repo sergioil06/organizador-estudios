@@ -518,6 +518,9 @@ mark { background: #c8f26a33; color: var(--text); border-radius: 3px; padding: 0
 /* ---------- Ejercicios por tipo ---------- */
 .ex-folder { cursor: pointer; color: inherit; font: inherit; }
 .ex-folder svg { color: var(--accent); flex: none; margin-top: 1px; }
+.ex-folder:hover { border-color: var(--border-strong); }
+.ex-folder.hot { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
+.ex-folder.hot .muted { color: var(--warn); }
 .ex-bar { display: block; height: 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
 .ex-bar > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .3s var(--ease); }
 .ex-status { width: 10px; height: 10px; border-radius: 50%; flex: none; border: 2px solid var(--faint); }
