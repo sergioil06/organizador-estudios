@@ -99,6 +99,8 @@ export interface Note {
   body: string // markdown
   tags: string[]
   fileIds: string[]
+  /** Preguntas del chat de dudas que ya cubre esta nota (para no guardarla dos veces). */
+  questions?: string[]
   createdAt: number
   updatedAt: number
 }
@@ -220,6 +222,14 @@ export interface ChatMessage {
   role: 'user' | 'model'
   text: string
   createdAt: number
+  /** Qué pasó al intentar guardar esta respuesta como nota. */
+  note?: ChatNoteLink
+}
+
+export interface ChatNoteLink {
+  status: 'saved' | 'duplicate' | 'skipped' | 'error'
+  noteId?: string
+  title?: string
 }
 
 export interface Summary {
