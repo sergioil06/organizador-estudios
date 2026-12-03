@@ -508,6 +508,73 @@ ${material || '(todavía no hay apuntes con texto en esta asignatura)'}`
   return call(contents, { system, temperature: 0.4 })
 }
 
+export interface ChatNoteDecision {
+  /** true si la duda es de teoría o de cómo se resuelve un tipo/caso de ejercicio. */
+  save: boolean
+  /** Id de una nota existente que ya cubre lo mismo (entonces no se guarda otra). */
+  duplicateOf?: string
+  title: string
+  topic?: string
+  body: string
+}
+
+/**
+ * Decide si una duda del chat merece quedarse como nota y, si ya hay una nota que dice lo mismo,
+ * cuál es. Así preguntar dos veces lo mismo no llena las notas de copias.
+ */
+export async function aiChatNote(args: {
+  subject: Subject
+  question: string
+  answer: string
+  existing: { id: string; title: string; topic?: string; questions: string[]; preview: string }[]
+}): Promise<ChatNoteDecision> {
+  const list = args.existing.length
+    ? args.existing
+        .map((n) => `- id=${n.id} · «${n.title}»${n.topic ? ` (${n.topic})` : ''}\n  preguntas: ${n.questions.slice(-3).join(' | ') || '—'}\n  empieza: ${n.preview}`)
+        .join('\n')
+    : '(ninguna todavía)'
+  const prompt = `Sergio ha hecho esta pregunta en el chat de dudas de ${args.subject.name} y la IA le ha respondido.
+
+PREGUNTA:
+${args.question}
+
+RESPUESTA:
+${args.answer}
+
+Temas de la asignatura: ${args.subject.topics.join('; ') || '(sin temas definidos)'}
+
+NOTAS DE DUDAS QUE YA TIENE GUARDADAS:
+${list}
+
+Decide:
+1. save: true si la pregunta es sobre TEORÍA (concepto, definición, teorema, propiedad, demostración, por qué algo funciona) o sobre CÓMO SE RESUELVE un tipo de ejercicio o un caso concreto (método, pasos, "¿siempre se hace así?", truco, error típico). false si es un saludo, algo de organización/fechas/exámenes, una petición de hacer un ejercicio evaluable, una pregunta de seguimiento sin contenido propio ("vale", "¿y eso?", "gracias") o la respuesta no aporta nada que estudiar.
+2. duplicateOf: si save es true y alguna de las notas guardadas YA explica lo mismo (mismo concepto o mismo método, aunque la pregunta esté escrita de otra forma), pon su id exacto. Si trata algo distinto (otro concepto u otro tipo de ejercicio), déjalo vacío. Ante la duda entre "igual" y "parecido pero distinto", es duplicado solo si leer la nota vieja ya resolvería la nueva pregunta.
+3. title: título corto y buscable (máx. 60 caracteres), p. ej. "Subespacio vectorial: condiciones" o "Integrales impropias: criterio de comparación".
+4. topic: el tema de la lista de temas al que pertenece, copiado EXACTAMENTE; vacío si no encaja en ninguno.
+5. body: la nota en markdown, autocontenida, para estudiar después: explicación limpia y ordenada (pasos numerados si es un método, ejemplo breve si ayuda), fórmulas en LaTeX entre $...$, conserva las citas a apuntes [Archivo «…», pág. N]. Sin saludos ni frases de chat ("¡Buena pregunta!", "¿Quieres que…?"). No repitas la pregunta.`
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      save: { type: 'BOOLEAN' },
+      duplicateOf: { type: 'STRING' },
+      title: { type: 'STRING' },
+      topic: { type: 'STRING' },
+      body: { type: 'STRING' },
+    },
+    required: ['save', 'title', 'body'],
+  }
+  const r = await askJSON<Partial<ChatNoteDecision>>([{ text: prompt }], schema, SYSTEM, 0.2)
+  const ids = new Set(args.existing.map((n) => n.id))
+  const topic = args.subject.topics.find((t) => t === r?.topic?.trim())
+  return {
+    save: r?.save === true,
+    duplicateOf: r?.duplicateOf && ids.has(r.duplicateOf.trim()) ? r.duplicateOf.trim() : undefined,
+    title: (r?.title ?? '').trim().slice(0, 80),
+    topic,
+    body: (r?.body ?? '').trim(),
+  }
+}
+
 export interface PlanDay {
   date: string
   /** Conceptos que hay que entender ese día. */

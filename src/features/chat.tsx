@@ -1,11 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { db, uid, type ChatMessage, type Summary } from '../db'
 import { Icon } from '../components/Icon'
 import { ConfirmButton, Empty, ErrorNote, useToast } from '../components/ui'
 import { useSubjects } from '../hooks'
 import { aiAvailable, aiChat, aiSummary, subjectContext } from '../lib/ai'
 import { renderMarkdown } from '../lib/markdown'
+import { chatAutoNotesOn, saveChatAnswerAsNote, setChatAutoNotes } from '../lib/chatNotes'
 
 export function ChatView({ subjectId }: { subjectId: string }) {
   const subjects = useSubjects()
@@ -15,6 +17,8 @@ export function ChatView({ subjectId }: { subjectId: string }) {
   const hasAi = useLiveQuery(() => aiAvailable(), [], false)
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
+  const autoNotes = useLiveQuery(() => chatAutoNotesOn(), [], true)
+  const [noting, setNoting] = useState<Set<string>>(new Set())
   const end = useRef<HTMLDivElement>(null)
   // Algunos navegadores ya devuelven una promesa en scrollIntoView: no puede ser el valor del efecto (dejaba la pantalla en negro).
   useEffect(() => {
@@ -32,12 +36,35 @@ export function ChatView({ subjectId }: { subjectId: string }) {
       const history = msgs.slice(-12).map((m) => ({ role: m.role, text: m.text }))
       const answer = await aiChat(subject, ctx.text, history.filter((t) => typeof t.text === 'string' && t.text.trim()), question)
       if (typeof answer !== 'string' || !answer.trim()) throw new Error('La IA no devolvió respuesta. Prueba otra vez.')
-      await db.chats.add({ id: uid(), subjectId, role: 'model', text: answer, createdAt: Date.now() })
+      const answerId = uid()
+      await db.chats.add({ id: answerId, subjectId, role: 'model', text: answer, createdAt: Date.now() })
+      if (autoNotes) void toNote(question, answerId)
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Error de la IA')
     } finally {
       setBusy(false)
     }
+  }
+
+  /** Guarda la respuesta como nota en segundo plano (sin bloquear el chat). */
+  const toNote = async (question: string, answerId: string, force = false) => {
+    setNoting((s) => new Set(s).add(answerId))
+    try {
+      const r = await saveChatAnswerAsNote(subjectId, question, answerId, force)
+      if (r.status === 'saved') toast(`Guardado en notas: «${r.title}»`)
+    } finally {
+      setNoting((s) => {
+        const n = new Set(s)
+        n.delete(answerId)
+        return n
+      })
+    }
+  }
+  /** La pregunta del usuario justo antes de una respuesta. */
+  const questionFor = (answerId: string) => {
+    const i = msgs.findIndex((m) => m.id === answerId)
+    for (let j = i - 1; j >= 0; j--) if (msgs[j].role === 'user') return msgs[j].text
+    return ''
   }
 
   if (!subject) return null
@@ -54,6 +81,7 @@ export function ChatView({ subjectId }: { subjectId: string }) {
       {msgs.filter((m) => typeof m.text === 'string' && m.text.trim()).map((m) => (
         <div key={m.id} className={m.role === 'user' ? 'card pad' : 'card accent pad'} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'stretch', maxWidth: m.role === 'user' ? '85%' : undefined }}>
           {m.role === 'user' ? <span>{m.text}</span> : <div className="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.text) }} />}
+          {m.role === 'model' && <NoteBadge msg={m} working={noting.has(m.id)} onSave={() => void toNote(questionFor(m.id), m.id, true)} />}
         </div>
       ))}
       {busy && <span className="small muted">Pensando con tus apuntes…</span>}
@@ -71,11 +99,48 @@ export function ChatView({ subjectId }: { subjectId: string }) {
           <Icon name="right" />
         </button>
       </form>
+      <label className="row xs muted" style={{ gap: 8 }}>
+        <input type="checkbox" className="check" checked={autoNotes} onChange={(e) => void setChatAutoNotes(e.target.checked)} />
+        Guardar en Notas las dudas de teoría y de cómo se hacen los ejercicios (sin repetir las que ya tengas)
+      </label>
       {msgs.length > 0 && (
         <div className="row">
           <ConfirmButton label="Borrar conversación" onConfirm={() => db.chats.where('subjectId').equals(subjectId).delete()} />
         </div>
       )}
+    </div>
+  )
+}
+
+/** Debajo de cada respuesta: si se guardó como nota, si ya la tenías, o un botón para guardarla. */
+function NoteBadge({ msg, working, onSave }: { msg: ChatMessage; working: boolean; onSave: () => void }) {
+  const n = msg.note
+  const style = { marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--border)', gap: 6 }
+  if (working) return <div className="row xs muted" style={style}>Guardando en notas…</div>
+  if (n?.status === 'saved' && n.noteId)
+    return (
+      <div className="row xs muted" style={style}>
+        <Icon name="note" size={14} />
+        <span className="grow">
+          Guardado en notas: <Link to={`/notas/${n.noteId}`}>«{n.title}»</Link>
+        </span>
+      </div>
+    )
+  if (n?.status === 'duplicate' && n.noteId)
+    return (
+      <div className="row xs muted" style={style}>
+        <Icon name="note" size={14} />
+        <span className="grow">
+          Ya lo tenías en <Link to={`/notas/${n.noteId}`}>«{n.title}»</Link>, no se ha vuelto a guardar
+        </span>
+      </div>
+    )
+  return (
+    <div className="row xs muted" style={style}>
+      {n?.status === 'error' && <span>No se pudo guardar como nota.</span>}
+      <button className="btn sm ghost" onClick={onSave}>
+        <Icon name="note" size={14} /> {n?.status === 'error' ? 'Reintentar' : 'Guardar como nota'}
+      </button>
     </div>
   )
 }
