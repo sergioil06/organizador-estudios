@@ -179,7 +179,7 @@ export function getToken(interactive: boolean | 'consent' = false): Promise<stri
       resolve(token)
     }
     onTokenError = (e) => reject(new Error(popupError(e?.type)))
-    const open = () => ensureClient().requestAccessToken({ prompt: interactive === 'consent' || !hint ? 'consent' : '', ...(hint ? { hint, login_hint: hint } : {}) })
+    const open = () => ensureClient().requestAccessToken({ prompt: !hint ? 'select_account consent' : interactive === 'consent' ? 'consent' : '', ...(hint ? { hint, login_hint: hint } : {}) })
     // Si Google ya está cargado, la ventana se abre en este mismo toque (si no, el navegador la bloquearía).
     if (window.google?.accounts) open()
     else loadScript().then(open, reject)
@@ -199,10 +199,30 @@ export async function connectGoogle(consent = false): Promise<string> {
   const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${t}` } })
   if (!res.ok) throw new Error(`Google no devolvió tu cuenta (${res.status}).`)
   const me = await res.json()
+  const prev = (await db.settings.get('driveAccount'))?.value as string | undefined
+  if (prev && prev !== me.email) await switchedAccount()
+  await db.settings.put({ key: 'driveAccount', value: me.email })
   await db.settings.put({ key: 'googleEmail', value: me.email })
   await db.settings.put({ key: 'googleName', value: me.given_name ?? me.name })
   store(HINT_KEY, me.email)
   return me.email as string
+}
+
+/**
+ * Has conectado otra cuenta de Google: los archivos que ya se subieron al Drive de la cuenta
+ * anterior se vuelven a subir al Drive nuevo (los que están en este dispositivo).
+ * Los eventos de Calendar se vuelven a crear solos en el calendario nuevo.
+ */
+async function switchedAccount() {
+  folderCache.clear()
+  const files = await db.files.toArray()
+  for (const f of files) {
+    if (f.blob && f.driveId) await db.files.update(f.id, { driveId: undefined, _g: 0 } as never)
+  }
+  const events = await db.events.toArray()
+  for (const e of events) if (e.gcalId) await db.events.update(e.id, { gcalId: undefined, _g: 0 } as never)
+  const tasks = await db.tasks.toArray()
+  for (const t of tasks) if (t.gcalId) await db.tasks.update(t.id, { gcalId: undefined, _g: 0 } as never)
 }
 
 export async function disconnectGoogle(): Promise<void> {
